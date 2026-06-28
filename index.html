@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Projetos de Pesquisa UFMT · Explorador de Similaridade</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2d333b;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#3fb950; --seed:#f78166;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); height:100vh; overflow:hidden; }
+  header { padding:14px 22px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:16px; background:var(--panel); }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .sub { color:var(--muted); font-size:13px; }
+  .tabs { display:flex; gap:4px; margin-left:auto; }
+  .tab { padding:7px 16px; border-radius:8px; cursor:pointer; font-size:14px; color:var(--muted); background:transparent; border:1px solid transparent; }
+  .tab:hover { color:var(--text); background:var(--panel2); }
+  .tab.active { color:var(--text); background:var(--panel2); border-color:var(--border); }
+  main { height:calc(100vh - 59px); }
+  .view { display:none; height:100%; }
+  .view.active { display:flex; }
+  .col-left { width:420px; border-right:1px solid var(--border); padding:18px; overflow-y:auto; background:var(--panel); }
+  .col-right { flex:1; padding:18px; overflow-y:auto; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:.04em; }
+  input[type=text], select { width:100%; padding:11px 12px; border-radius:8px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font-size:14px; margin-bottom:14px; }
+  input:focus, select:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:10px; align-items:flex-end; }
+  .row > div { flex:1; }
+  button { padding:11px 18px; border-radius:8px; border:none; background:var(--accent); color:#04101f; font-weight:600; cursor:pointer; font-size:14px; }
+  button:hover { filter:brightness(1.1); }
+  .k-input { max-width:90px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:12px; cursor:pointer; transition:border-color .15s; }
+  .card:hover { border-color:var(--accent); }
+  .card .top { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+  .card .num { font-size:12px; color:var(--accent); font-weight:600; }
+  .card .score { font-size:12px; color:var(--accent2); font-weight:600; font-variant-numeric:tabular-nums; }
+  .card .titulo { font-size:14.5px; font-weight:600; margin:6px 0; line-height:1.35; }
+  .card .meta { font-size:12px; color:var(--muted); }
+  .card .resumo { font-size:12.5px; color:#adbac7; margin-top:8px; line-height:1.45;
+    display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .hint { color:var(--muted); font-size:13px; margin-top:8px; }
+  .base-box { background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:18px; }
+  .base-box .titulo { font-weight:600; margin:6px 0; }
+  #graph-controls { position:absolute; top:14px; left:14px; z-index:5; background:rgba(22,27,34,.92);
+    border:1px solid var(--border); border-radius:10px; padding:14px; width:320px; backdrop-filter:blur(6px); }
+  canvas#fg-canvas { width:100%; height:100%; display:block; cursor:grab; }
+  svg { width:100%; height:100%; display:block; cursor:grab; }
+  .link { stroke:#3a4350; stroke-opacity:.5; }
+  .node circle { stroke:#0d1117; stroke-width:1.5px; cursor:pointer; }
+  .node.seed circle { stroke:#fff; stroke-width:2.5px; }
+  .node text { font-size:10px; fill:var(--muted); pointer-events:none; }
+  #tooltip { position:absolute; pointer-events:none; background:rgba(13,17,23,.96); border:1px solid var(--border);
+    border-radius:8px; padding:10px 12px; max-width:340px; font-size:12.5px; opacity:0; transition:opacity .12s; z-index:10; }
+  #tooltip .num { color:var(--accent); font-weight:600; font-size:11px; }
+  #tooltip .t { font-weight:600; margin:4px 0; line-height:1.3; }
+  #tooltip .m { color:var(--muted); font-size:11px; }
+  .loading { color:var(--muted); font-size:13px; padding:10px 0; }
+  .legend { position:absolute; bottom:14px; right:14px; background:rgba(22,27,34,.9); border:1px solid var(--border);
+    border-radius:8px; padding:10px 12px; font-size:11.5px; color:var(--muted); }
+  .legend .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  #boot { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--muted); font-size:14px; z-index:100; }
+</style>
+</head>
+<body>
+<div id="boot">Carregando dados dos projetos…</div>
+<header>
+  <div>
+    <h1>Projetos de Pesquisa · UFMT</h1>
+    <div class="sub">Explorador de similaridade por embeddings · versão estática</div>
+  </div>
+  <div class="tabs">
+    <div class="tab active" data-view="byproject">Por projeto</div>
+    <div class="tab" data-view="bytopic">Por palavra</div>
+    <div class="tab" data-view="graph">Grafo</div>
+    <div class="tab" data-view="fullgraph">Mapa geral</div>
+  </div>
+</header>
+
+<main>
+  <section class="view active" id="byproject">
+    <div class="col-left">
+      <label>Escolha um projeto</label>
+      <input type="text" id="proj-filter" placeholder="Filtrar por título ou nº..." autocomplete="off" />
+      <select id="proj-select" size="20" style="height:auto; padding:6px;"></select>
+    </div>
+    <div class="col-right" id="byproject-results">
+      <p class="hint">Selecione um projeto à esquerda para ver os mais similares.</p>
+    </div>
+  </section>
+
+  <section class="view" id="bytopic">
+    <div class="col-left">
+      <label>Busca por palavra-chave</label>
+      <input type="text" id="topic-input" placeholder="ex.: energia solar irrigação" />
+      <div class="row">
+        <div class="k-input"><label>Resultados</label><input type="text" id="topic-k" value="30" /></div>
+        <div><button id="topic-btn">Buscar</button></div>
+      </div>
+      <p class="hint">Busca textual em título e resumo (todas as palavras digitadas precisam aparecer). Versão estática: sem busca semântica.</p>
+    </div>
+    <div class="col-right" id="bytopic-results">
+      <p class="hint">Digite palavras-chave e clique em Buscar.</p>
+    </div>
+  </section>
+
+  <section class="view" id="graph" style="position:relative;">
+    <div id="graph-controls">
+      <label>Projeto semente</label>
+      <input type="text" id="g-proj-filter" placeholder="Filtrar..." autocomplete="off" />
+      <select id="g-proj-select" size="6" style="height:auto; padding:4px; margin-bottom:10px;"></select>
+      <div class="row">
+        <div class="k-input"><label>Vizinhos</label><input type="text" id="g-k" value="6" /></div>
+        <div class="k-input"><label>Saltos</label>
+          <select id="g-hops"><option value="1">1</option><option value="2" selected>2</option></select></div>
+        <div><button id="g-btn">Gerar grafo</button></div>
+      </div>
+      <div class="loading" id="g-status"></div>
+    </div>
+    <svg id="svg"></svg>
+    <div class="legend">
+      <div><span class="dot" style="background:#f78166"></span> Semente</div>
+      <div><span class="dot" style="background:#58a6ff"></span> Projeto · cor = área</div>
+      <div style="margin-top:4px;">Arraste os nós · scroll para zoom</div>
+    </div>
+  </section>
+
+  <section class="view" id="fullgraph" style="position:relative;">
+    <div id="graph-controls" style="width:300px;">
+      <label>Mapa de todos os projetos</label>
+      <input type="text" id="fg-search" placeholder="Destacar por título/nº..." autocomplete="off" />
+      <button id="fg-btn">Carregar mapa</button>
+      <div class="loading" id="fg-status" style="margin-top:8px;"></div>
+    </div>
+    <canvas id="fg-canvas"></canvas>
+    <div id="fg-legend" class="legend" style="max-height:40vh; overflow:auto;"></div>
+  </section>
+</main>
+<div id="tooltip"></div>
+
+<script>
+let PROJECTS = [], NEIGHBORS = null, FULLGRAPH = null;
+const esc = s => (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+// converte projeto compacto -> objeto de exibição
+function P(i, score) {
+  const p = PROJECTS[i];
+  const o = { idx:i, numero:p.n, titulo:p.t, coordenador:p.c, lotacao:p.l, area:p.a, vigencia:p.v, status:p.s, resumo:p.r };
+  if (score!==undefined) o.score = score;
+  return o;
+}
+function cardHTML(p) {
+  return `<div class="card" data-idx="${p.idx}">
+    <div class="top"><span class="num">${esc(p.numero)}</span>
+      ${p.score!==undefined ? `<span class="score">${(p.score*100).toFixed(1)}%</span>`:""}</div>
+    <div class="titulo">${esc(p.titulo)}</div>
+    <div class="meta">${esc(p.coordenador)} · ${esc(p.area)} · ${esc(p.status)}</div>
+    ${p.resumo ? `<div class="resumo">${esc(p.resumo)}</div>`:""}
+  </div>`;
+}
+function fillSelect(sel, idxs) {
+  sel.innerHTML = idxs.map(i=>`<option value="${i}">${esc(PROJECTS[i].n)} — ${esc(PROJECTS[i].t).slice(0,70)}</option>`).join("");
+}
+function filterIdx(term) {
+  term = term.toLowerCase();
+  const out = [];
+  for (let i=0;i<PROJECTS.length;i++){
+    if (!term || (PROJECTS[i].t+" "+PROJECTS[i].n).toLowerCase().includes(term)) { out.push(i); if(out.length>=500) break; }
+  }
+  return out;
+}
+function bindCards(box) {
+  box.querySelectorAll(".card").forEach(c=>{
+    c.onclick = () => { const idx=+c.dataset.idx;
+      document.querySelector('.tab[data-view="byproject"]').click();
+      document.getElementById("proj-select").value=idx; showSimilar(idx);
+      document.querySelector(".col-right").scrollTop=0; };
+  });
+}
+
+// ---- carregar dados ----
+Promise.all([
+  fetch("projects.json").then(r=>r.json()),
+  fetch("neighbors.json").then(r=>r.json())
+]).then(([proj, nb])=>{
+  PROJECTS = proj; NEIGHBORS = nb;
+  const all = filterIdx("");
+  fillSelect(document.getElementById("proj-select"), all);
+  fillSelect(document.getElementById("g-proj-select"), all);
+  document.getElementById("boot").style.display="none";
+});
+
+// ---- tabs ----
+document.querySelectorAll(".tab").forEach(t=>{
+  t.onclick = () => {
+    document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+    document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));
+    t.classList.add("active"); document.getElementById(t.dataset.view).classList.add("active");
+  };
+});
+
+// ---- ABA 1: por projeto ----
+const projFilter=document.getElementById("proj-filter"), projSelect=document.getElementById("proj-select");
+projFilter.oninput = () => fillSelect(projSelect, filterIdx(projFilter.value));
+function showSimilar(idx) {
+  const box=document.getElementById("byproject-results"); const b=P(idx);
+  const res = NEIGHBORS[idx].slice(0,15).map(([j,s])=>P(j,s));
+  box.innerHTML = `<div class="base-box"><span class="num">${esc(b.numero)}</span>
+    <div class="titulo">${esc(b.titulo)}</div><div class="meta">${esc(b.coordenador)} · ${esc(b.area)}</div></div>
+    <label style="margin-bottom:12px;">Projetos mais similares</label>${res.map(cardHTML).join("")}`;
+  bindCards(box);
+}
+projSelect.onchange = () => showSimilar(+projSelect.value);
+
+// ---- ABA 2: por palavra-chave ----
+function doKeyword() {
+  const q=document.getElementById("topic-input").value.trim().toLowerCase();
+  const k=+document.getElementById("topic-k").value||30;
+  const box=document.getElementById("bytopic-results");
+  if(!q){ return; }
+  const termos=q.split(/\s+/).filter(Boolean);
+  const res=[];
+  for(let i=0;i<PROJECTS.length;i++){
+    const hay=(PROJECTS[i].t+" "+PROJECTS[i].r).toLowerCase();
+    let ok=true, score=0;
+    for(const t of termos){ const c=hay.split(t).length-1; if(c===0){ok=false;break;} score+=c; }
+    if(ok) res.push([i,score]);
+  }
+  res.sort((a,b)=>b[1]-a[1]);
+  box.innerHTML = `<label style="margin-bottom:12px;">${res.length} resultado(s) para “${esc(q)}”</label>`
+    + res.slice(0,k).map(([i])=>cardHTML(P(i))).join("");
+  bindCards(box);
+}
+document.getElementById("topic-btn").onclick=doKeyword;
+document.getElementById("topic-input").addEventListener("keydown",e=>{ if(e.key==="Enter") doKeyword(); });
+
+// ---- ABA 3: grafo (cliente, a partir dos vizinhos) ----
+const gFilter=document.getElementById("g-proj-filter"), gSelect=document.getElementById("g-proj-select");
+gFilter.oninput = () => fillSelect(gSelect, filterIdx(gFilter.value));
+const color=d3.scaleOrdinal(d3.schemeTableau10.concat(d3.schemeSet3));
+let simulation;
+document.getElementById("g-btn").onclick=buildGraph;
+
+function buildGraph() {
+  const status=document.getElementById("g-status");
+  if(!gSelect.value){ status.textContent="Selecione um projeto."; return; }
+  const seed=+gSelect.value, k=+document.getElementById("g-k").value||6, hops=+document.getElementById("g-hops").value||2;
+  const thr=0.45;
+  const nucleo=[seed, ...NEIGHBORS[seed].slice(0,k).map(x=>x[0])];
+  const set=new Set(nucleo);
+  if(hops===2) for(const i of nucleo) for(const [j] of NEIGHBORS[i].slice(0,k)) set.add(j);
+  const arr=[...set];
+  const arestas={};
+  for(const i of arr) for(const [j,s] of NEIGHBORS[i].slice(0,k+1)){
+    if(set.has(j) && s>thr){ const a=Math.min(i,j), b=Math.max(i,j), key=a+"-"+b;
+      if(!(key in arestas)||s>arestas[key]) arestas[key]=s; }
+  }
+  const nodes=arr.map(i=>{ const o=P(i); o.semente=(i===seed); return o; });
+  const links=Object.entries(arestas).map(([key,s])=>{ const [a,b]=key.split("-").map(Number); return {source:a,target:b,value:s}; });
+  status.textContent=`${nodes.length} projetos · ${links.length} conexões`;
+  renderGraph({nodes,links}, seed);
+}
+
+function renderGraph(data, seed) {
+  const svg=d3.select("#svg"); svg.selectAll("*").remove();
+  const W=svg.node().clientWidth, H=svg.node().clientHeight;
+  const container=svg.append("g");
+  svg.call(d3.zoom().scaleExtent([0.15,4]).on("zoom",e=>container.attr("transform",e.transform)));
+  const link=container.append("g").selectAll("line").data(data.links).join("line")
+    .attr("class","link").attr("stroke-width",d=>0.5+d.value*3);
+  const node=container.append("g").selectAll("g").data(data.nodes).join("g")
+    .attr("class",d=>"node"+(d.semente?" seed":"")).call(drag());
+  node.append("circle").attr("r",d=>d.semente?14:7).attr("fill",d=>d.semente?"#f78166":color(d.area||"—"));
+  node.append("text").attr("x",11).attr("y",4).text(d=>d.numero);
+  const tip=d3.select("#tooltip");
+  node.on("mousemove",(e,d)=>{ tip.style("opacity",1).style("left",(e.pageX+14)+"px").style("top",(e.pageY+10)+"px")
+      .html(`<div class="num">${esc(d.numero)}</div><div class="t">${esc(d.titulo)}</div>
+        <div class="m">${esc(d.coordenador)}<br>${esc(d.area)} · ${esc(d.status)}</div>`); })
+    .on("mouseout",()=>tip.style("opacity",0))
+    .on("click",(e,d)=>{ showSimilar(d.idx); document.querySelector('.tab[data-view="byproject"]').click(); });
+  simulation=d3.forceSimulation(data.nodes)
+    .force("link",d3.forceLink(data.links).id(d=>d.idx).distance(d=>120*(1-d.value)+30).strength(d=>d.value))
+    .force("charge",d3.forceManyBody().strength(-220))
+    .force("center",d3.forceCenter(W/2,H/2))
+    .force("collide",d3.forceCollide().radius(d=>d.semente?22:14))
+    .on("tick",()=>{ link.attr("x1",d=>d.source.x).attr("y1",d=>d.source.y).attr("x2",d=>d.target.x).attr("y2",d=>d.target.y);
+      node.attr("transform",d=>`translate(${d.x},${d.y})`); });
+}
+function drag() {
+  return d3.drag()
+    .on("start",(e,d)=>{ if(!e.active) simulation.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+    .on("drag",(e,d)=>{ d.fx=e.x; d.fy=e.y; })
+    .on("end",(e,d)=>{ if(!e.active) simulation.alphaTarget(0); d.fx=null; d.fy=null; });
+}
+
+// ---- ABA 4: mapa geral (canvas) ----
+let fgSim, fgNodes, fgLinks, fgTransform=d3.zoomIdentity, fgHighlight="";
+const fgColor=d3.scaleOrdinal(d3.schemeTableau10.concat(d3.schemeSet3));
+document.getElementById("fg-btn").onclick=loadFull;
+document.getElementById("fg-search").oninput=e=>{ fgHighlight=e.target.value.toLowerCase().trim(); };
+
+function loadFull() {
+  const status=document.getElementById("fg-status");
+  status.textContent="Carregando grafo...";
+  const go = (data)=>{ FULLGRAPH=data; status.textContent=`${data.nodes.length} projetos · ${data.links.length} conexões · rodando layout...`;
+    renderFull(data); buildLegend(data.nodes); };
+  if(FULLGRAPH) go(FULLGRAPH); else fetch("fullgraph.json").then(r=>r.json()).then(go);
+}
+function buildLegend(nodes) {
+  const areas=Array.from(new Set(nodes.map(n=>n.area||"—"))).sort();
+  document.getElementById("fg-legend").innerHTML =
+    areas.map(a=>`<div><span class="dot" style="background:${fgColor(a)}"></span>${esc(a)||"—"}</div>`).join("")
+    + `<div style="margin-top:6px;">Arraste · scroll = zoom · clique = similares</div>`;
+}
+function renderFull(data) {
+  fgNodes=data.nodes; fgLinks=data.links;
+  const canvas=document.getElementById("fg-canvas"); const dpr=window.devicePixelRatio||1;
+  const W=canvas.clientWidth, H=canvas.clientHeight; canvas.width=W*dpr; canvas.height=H*dpr;
+  const ctx=canvas.getContext("2d"); ctx.scale(dpr,dpr);
+  fgNodes.forEach((n,i)=>{ const a=i*0.5, r=Math.sqrt(i)*6; n.x=W/2+r*Math.cos(a); n.y=H/2+r*Math.sin(a); });
+  fgSim=d3.forceSimulation(fgNodes)
+    .force("link",d3.forceLink(fgLinks).id(d=>d.idx).distance(35).strength(0.6))
+    .force("charge",d3.forceManyBody().strength(-12).distanceMax(220))
+    .force("center",d3.forceCenter(W/2,H/2))
+    .force("x",d3.forceX(W/2).strength(0.02)).force("y",d3.forceY(H/2).strength(0.02))
+    .alpha(1).alphaDecay(0.02);
+  fgSim.on("tick",draw);
+  fgSim.on("end",()=>{ document.getElementById("fg-status").textContent=`${fgNodes.length} projetos · ${fgLinks.length} conexões`; });
+  function draw() {
+    ctx.save(); ctx.clearRect(0,0,W,H); ctx.translate(fgTransform.x,fgTransform.y); ctx.scale(fgTransform.k,fgTransform.k);
+    ctx.globalAlpha=0.18; ctx.strokeStyle="#5a6678"; ctx.lineWidth=0.4/fgTransform.k; ctx.beginPath();
+    for(const l of fgLinks){ ctx.moveTo(l.source.x,l.source.y); ctx.lineTo(l.target.x,l.target.y); } ctx.stroke();
+    ctx.globalAlpha=1; const r=2.6;
+    for(const n of fgNodes){ const hit=fgHighlight&&(n.titulo+" "+n.numero).toLowerCase().includes(fgHighlight);
+      ctx.beginPath(); ctx.arc(n.x,n.y,hit?6:r,0,2*Math.PI); ctx.fillStyle=hit?"#fff":fgColor(n.area||"—"); ctx.fill();
+      if(hit){ ctx.lineWidth=1.5/fgTransform.k; ctx.strokeStyle="#f78166"; ctx.stroke(); } }
+    ctx.restore();
+  }
+  draw();
+  function pick(ev){ const rect=canvas.getBoundingClientRect();
+    const mx=(ev.clientX-rect.left-fgTransform.x)/fgTransform.k, my=(ev.clientY-rect.top-fgTransform.y)/fgTransform.k;
+    let best=null,bd=64; for(const n of fgNodes){ const dx=n.x-mx,dy=n.y-my,d2=dx*dx+dy*dy; if(d2<bd){bd=d2;best=n;} } return best; }
+  d3.select(canvas).call(d3.zoom().scaleExtent([0.05,8]).filter(ev=>ev.type==="wheel"||!pick(ev))
+    .on("zoom",e=>{ fgTransform=e.transform; draw(); }));
+  const tip=d3.select("#tooltip");
+  let dragging=null, dragMoved=false;
+  canvas.onmousedown=ev=>{ dragging=pick(ev); dragMoved=false; if(dragging) fgSim.alphaTarget(0.2).restart(); };
+  canvas.onmousemove=ev=>{
+    if(dragging){ dragMoved=true; const rect=canvas.getBoundingClientRect();
+      dragging.fx=(ev.clientX-rect.left-fgTransform.x)/fgTransform.k; dragging.fy=(ev.clientY-rect.top-fgTransform.y)/fgTransform.k; return; }
+    const n=pick(ev);
+    if(n) tip.style("opacity",1).style("left",(ev.pageX+14)+"px").style("top",(ev.pageY+10)+"px")
+      .html(`<div class="num">${esc(n.numero)}</div><div class="t">${esc(n.titulo)}</div>
+        <div class="m">${esc(n.coordenador)}<br>${esc(n.area)} · ${esc(n.status)}</div>`);
+    else tip.style("opacity",0);
+  };
+  window.addEventListener("mouseup",()=>{ if(dragging){ fgSim.alphaTarget(0); dragging.fx=null; dragging.fy=null; dragging=null; } });
+  canvas.onmouseleave=()=>tip.style("opacity",0);
+  canvas.onclick=ev=>{ if(dragMoved) return; const n=pick(ev); if(n){ showSimilar(n.idx); document.querySelector('.tab[data-view="byproject"]').click(); } };
+}
+</script>
+</body>
+</html>
